@@ -1,0 +1,118 @@
+---
+title: 'Record Final Grades at End of Academic Cycle'
+description: "Record end-of-term grades in MatBritánico. Grades of 70 or above are marked APROBADO; below 70 are REPROBADO. Grades are permanent once committed."
+---
+
+At the close of each academic term, Receptionists and Administrators record a final grade for every active enrollment. This single action transforms a course from `EN CURSO` to either `APROBADO` or `REPROBADO`, unlocks or blocks future prerequisite checks, and permanently closes out the student's record for that section. Because grades are irreversible in the current system, accuracy at this stage is critical.
+
+<Columns cols={3}>
+  <Card title="When to record grades" icon="calendar-check" href="#when-to-record-grades">
+    Timing within the academic cycle.
+  </Card>
+  <Card title="Pass threshold" icon="gauge-high" href="#the-70-point-pass-threshold">
+    How the system determines APROBADO or REPROBADO.
+  </Card>
+  <Card title="Step-by-step process" icon="list-check" href="#record-a-final-grade">
+    Enter a grade through the UI.
+  </Card>
+</Columns>
+
+## When to record grades
+
+Final grades are recorded once per enrollment at the **end of each academic cycle** — after the term's instruction period and any assessments have concluded. You should not enter grades for enrollments whose term is still active, because the `EN CURSO` status signals to both staff and students that the course is ongoing.
+
+<Note>
+The `Academic_Term` table tracks term dates via `start_date` and `end_date`, but the system does not automatically block grade entry while a term is active. It is your responsibility as a Receptionist or Administrator to record grades only when the term has genuinely ended and final assessments are complete.
+</Note>
+
+Before you begin recording grades for a term, confirm the following:
+
+- The term's instruction period has ended.
+- All assessments and evaluations have been completed and reviewed.
+- You have the correct numeric grade (0–100) for each student.
+
+## The 70-point pass threshold
+
+The `record_final_grade` procedure in `PKG_ENROLLMENT_TRANS` applies a single rule to every submitted grade:
+
+| Grade | `is_approved` | Status shown in history |
+|---|---|---|
+| ≥ 70 | `1` | `APROBADO` |
+| < 70 | `0` | `REPROBADO` |
+
+```sql
+-- record_final_grade — pass/fail logic
+IF p_grade >= 70 THEN
+    v_is_approved := 1;
+END IF;
+
+UPDATE Enrollment
+SET final_grade  = p_grade,
+    is_approved  = v_is_approved
+WHERE enrollment_id = p_enrollment_id;
+
+COMMIT;
+```
+
+The procedure accepts `p_grade` as a `NUMBER(4,2)`, meaning grades can include up to two decimal places (e.g., `68.50`, `72.00`). The threshold comparison is inclusive: a grade of exactly 70.00 passes.
+
+<Info>
+There is no partial credit, rounding, or grade-curve logic in the database layer. The number you enter is the number that is stored and evaluated against the 70-point threshold. Any rounding or adjustment must be done before submission.
+</Info>
+
+## Record a final grade
+
+<Steps>
+  <Step title="Navigate to the Enrollments page">
+    Open the sidebar and click **Enrollments**. The table lists all enrollment records. Locate the enrollments for the term you are closing out. Rows with no value in the **Final Grade** column and a status of `EN CURSO` are the ones that need grades entered.
+  </Step>
+  <Step title="Identify the enrollment">
+    Find the row for the student and course you are grading. Confirm the **Term** and **Course** columns match the record you intend to grade. Each row maps to a single `enrollment_id`.
+  </Step>
+  <Step title="Open the grade entry form">
+    Click the **Grade** icon or the **Record Grade** action on the enrollment row. A form appears with a numeric input field for the final grade.
+  </Step>
+  <Step title="Enter the final grade">
+    Type the student's final grade as a number between 0 and 100. You may include up to two decimal places.
+
+    <Warning>
+    Double-check the grade before submitting. Grades are permanent once recorded — there is no undo, update, or override available in the current system. If you enter an incorrect value, a database administrator must intervene directly.
+    </Warning>
+  </Step>
+  <Step title="Submit the grade">
+    Click **Save** or **Submit Grade**. The system calls `PKG_ENROLLMENT_TRANS.record_final_grade` with the `enrollment_id` and the grade you entered. The procedure sets `is_approved` to `1` if the grade is ≥ 70, or leaves it `0` if below 70, then commits.
+  </Step>
+  <Step title="Verify the status change">
+    The enrollment row updates immediately. The **Status** column changes from `EN CURSO` to either `APROBADO` or `REPROBADO`. The **Final Grade** column now shows the numeric value you entered. You can confirm the result in the student's academic history — see [Academic records](/guides/academic-records).
+  </Step>
+</Steps>
+
+## What happens after a grade is recorded
+
+Recording a grade has two immediate effects in the database:
+
+1. **Status change** — `final_grade` is no longer `NULL`, so the `get_academic_history` query can no longer return `EN CURSO` for that enrollment. It returns `APROBADO` or `REPROBADO` based on `is_approved`.
+
+2. **Prerequisite eligibility** — Any course that lists this course as its `prerequisite_id` checks `is_approved = 1` when evaluating future enrollment requests. A student who passes (`is_approved = 1`) immediately becomes eligible for dependent courses in the next term. A student who fails (`is_approved = 0`) remains ineligible and must retake and pass the course first.
+
+```sql
+-- check_prerequisites — how a passing grade enables future enrollment
+SELECT COUNT(*) INTO v_passed
+FROM Enrollment e
+JOIN Section s ON e.section_id = s.section_id
+WHERE e.student_id = p_student_id
+  AND s.course_id  = v_prereq_id
+  AND e.is_approved = 1;   -- only a recorded passing grade satisfies this
+```
+
+<Warning>
+Grades are permanent once committed. The `record_final_grade` procedure does not include any update or delete path — it only sets values. If a grade is recorded incorrectly, the only remediation path is a direct database correction by an administrator. There is no UI-level override in the current version of MatBritánico.
+</Warning>
+
+## Impact on available seats
+
+Recording a final grade does **not** affect `available_seats` in the `Section` table. Seat count is decremented at enrollment time and is not adjusted when a term ends or grades are recorded. If you need to re-open seats, that requires a direct database update or a future system feature.
+
+<Tip>
+Process grades in batches by term — open the Enrollments page, filter by the closing term, and work through each `EN CURSO` row in sequence. This reduces the risk of missing a student and leaving an enrollment permanently stuck in `EN CURSO`.
+</Tip>

@@ -1,0 +1,161 @@
+---
+title: 'Open and Schedule Sections in MatBritánico'
+description: 'Learn how to create sections that tie a course to a term, teacher, schedule, and classroom, and how seat availability is tracked through enrollment.'
+---
+
+A **Section** is the schedulable unit of instruction in MatBritánico. It binds a specific Course to a single Academic Term, Teacher, Schedule slot, and Classroom, and it carries a capacity that the system decrements automatically each time a student enrolls. Until at least one section is open for a course, no student can be registered in that course for the current term. This page explains the section data model, the form-data endpoint that powers the creation UI, and the rules governing seat availability.
+
+<Columns cols={3}>
+  <Card title="Section data model" icon="table" href="#section-data-model">
+    Review every field stored in the Section table.
+  </Card>
+  <Card title="Open a section" icon="calendar-plus" href="#open-a-section">
+    Step-by-step guide to creating a section from the calendar view.
+  </Card>
+  <Card title="Seat availability" icon="users" href="#seat-availability">
+    Understand how available_seats is set and decremented.
+  </Card>
+</Columns>
+
+## Section data model
+
+Each row in the `Section` table represents one schedulable class offering for a given academic term.
+
+| Field | Type | Constraints | Notes |
+|---|---|---|---|
+| `section_id` | `NUMBER` | Primary key, auto-generated | Internal identifier |
+| `course_id` | `NUMBER` | `NOT NULL`, FK → `Course` | The course being taught |
+| `term_id` | `NUMBER` | `NOT NULL`, FK → `Academic_Term` | The academic period this section belongs to |
+| `teacher_id` | `NUMBER` | `NOT NULL`, FK → `Teacher` | The assigned instructor |
+| `schedule_id` | `NUMBER` | `NOT NULL`, FK → `Schedule` | The time slot and days pattern |
+| `classroom_id` | `NUMBER` | `NOT NULL`, FK → `Classroom` | The physical room assigned |
+| `total_capacity` | `NUMBER` | `NOT NULL` | Maximum number of students you set when opening |
+| `available_seats` | `NUMBER` | `NOT NULL` | Starts equal to `total_capacity`; decremented on enrollment |
+
+### Related catalog fields
+
+The section form draws from four additional tables. These are read-only from the section UI — you manage them through their own administration screens.
+
+<AccordionGroup>
+  <Accordion title="Schedule">
+    | Field | Type | Description |
+    |---|---|---|
+    | `schedule_id` | `NUMBER` | Primary key |
+    | `description` | `VARCHAR2(100)` | Human-readable label, e.g. `Mon-Wed-Fri Morning` |
+    | `start_time` | `VARCHAR2(10)` | Start time string, e.g. `08:00 AM` |
+    | `end_time` | `VARCHAR2(10)` | End time string, e.g. `10:00 AM` |
+    | `days_of_week` | `VARCHAR2(20)` | Comma-separated day indices, e.g. `1,3,5` (Mon, Wed, Fri) |
+  </Accordion>
+  <Accordion title="Classroom">
+    | Field | Type | Description |
+    |---|---|---|
+    | `classroom_id` | `NUMBER` | Primary key |
+    | `code` | `VARCHAR2(20)` | Room identifier displayed in the UI, e.g. `A-101` |
+    | `capacity` | `NUMBER` | Physical capacity of the room |
+  </Accordion>
+  <Accordion title="Academic Term">
+    Only **active** terms (`is_active = 1`) appear in the section form. Terms are sorted by `start_date DESC` so the most recent term loads first by default.
+  </Accordion>
+</AccordionGroup>
+
+## The section form data endpoint
+
+Before rendering the section creation form, the frontend makes a single `GET` request to load all dropdown options at once:
+
+```http
+GET /api/section-form-data/
+```
+
+The response contains five arrays in one payload:
+
+```json
+{
+  "courses": [{ "course_id": 1, "name": "Basic 1" }],
+  "terms":   [{ "term_id": 3, "name": "2026-I" }],
+  "teachers": [{ "teacher_id": 2, "first_name": "Ana", "last_name": "Torres" }],
+  "schedules": [
+    {
+      "schedule_id": 1,
+      "description": "Mon-Wed-Fri Morning",
+      "start_time": "08:00 AM",
+      "end_time": "10:00 AM",
+      "days_of_week": "1,3,5"
+    }
+  ],
+  "classrooms": [{ "classroom_id": 1, "name": "A-101", "capacity": 30 }]
+}
+```
+
+<Note>
+Courses in this response are ordered by `level_id, course_id`, so they appear grouped by level in the dropdown. Terms are filtered to `is_active = 1` only — historical terms do not appear in the section form.
+</Note>
+
+## Open a section
+
+The Sections page displays a weekly calendar view (work week and day views). You open a new section by clicking any empty slot on the calendar, which pre-fills the active term and classroom filters into the form drawer.
+
+<Steps>
+  <Step title="Set your context filters">
+    In the context bar at the top, select the **Academic Term** and optionally a **Classroom** you want to focus on. The calendar updates to show only sections matching those filters.
+  </Step>
+  <Step title="Click an empty calendar slot">
+    Click on any empty time slot in the calendar grid. The **Open New Section** drawer slides in from the right. If you had a term or classroom selected in the context bar, those values are pre-populated in the form.
+  </Step>
+  <Step title="Select a course">
+    Choose the course to be taught from the **Course** dropdown. Courses are grouped by Academic Level.
+  </Step>
+  <Step title="Assign a teacher">
+    Pick a teacher from the **Teacher** dropdown. All teachers in the system are listed regardless of their current workload.
+  </Step>
+  <Step title="Choose a classroom and set capacity">
+    Select the **Classroom** (identified by its room code, e.g. `A-101`) and enter the **Capacity** — the maximum number of students you want to allow in this section.
+
+    <Info>
+    The system does not automatically validate that `total_capacity` is less than or equal to the classroom's physical `capacity`. You are responsible for ensuring the number you enter is appropriate for the room.
+    </Info>
+  </Step>
+  <Step title="Select a schedule">
+    Pick a **Schedule Map** from the dropdown. Each option shows the description and time range, for example: `Mon-Wed-Fri Morning (08:00 AM - 10:00 AM)`.
+  </Step>
+  <Step title="Save the section">
+    Click **Aperturar Sección** to submit. The system calls `PKG_ADMIN_BASE.open_section`, which inserts the row with `available_seats` set equal to `total_capacity`. The drawer closes and the new section block appears on the calendar at the correct time slot and day(s).
+  </Step>
+</Steps>
+
+## Seat availability
+
+When you open a section, `available_seats` is initialised to the same value as `total_capacity` by the `open_section` database procedure:
+
+```sql
+INSERT INTO Section(course_id, term_id, teacher_id, schedule_id, classroom_id, total_capacity, available_seats)
+VALUES (p_course, p_term, p_teacher, p_schedule, p_classroom, p_capacity, p_capacity);
+```
+
+Each time a student is successfully enrolled, the `register_enrollment` procedure in `PKG_ENROLLMENT_TRANS` decrements `available_seats` by one:
+
+```sql
+UPDATE Section SET available_seats = available_seats - 1 WHERE section_id = p_section;
+```
+
+The calendar event block for each section shows a live **Seats** counter in the format `available / total` (e.g., `28 / 30`).
+
+<Warning>
+The enrollment procedure uses `SELECT ... FOR UPDATE` to lock the `Section` row before checking and decrementing `available_seats`. This prevents two receptionists from assigning the last available seat to different students at the same time. If the seat count reaches zero, further enrollment attempts raise **ORA-20203**:
+
+> "Section is full. No seats available."
+
+You cannot increase `available_seats` manually through the UI. To add capacity, contact a database administrator or re-open the section with a higher `total_capacity`.
+</Warning>
+
+## Enrollment constraints that affect sections
+
+Beyond seat capacity, the enrollment procedure enforces two additional checks before a student can be added to a section:
+
+1. **Duplicate enrollment** — A student cannot be enrolled in the same section twice. Error **ORA-20201** is raised if a duplicate is detected.
+2. **Prerequisite check** — The `check_prerequisites` function verifies that the student has an approved enrollment (`is_approved = 1`) in the course set as the prerequisite for this section's course. If the check fails, **ORA-20202** is raised. See the [Academic Catalog](/guides/academic-catalog) page for full details on how prerequisites are configured.
+
+<Warning>
+You cannot delete a student from the system while they have enrollment records linked to any section. The foreign key `fk_enroll_student` on the `Enrollment` table enforces this. The API returns:
+
+> "Cannot delete student because they have active enrollments."
+</Warning>

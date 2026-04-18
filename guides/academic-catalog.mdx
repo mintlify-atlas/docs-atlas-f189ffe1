@@ -1,0 +1,147 @@
+---
+title: 'Build Your Academic Catalog in MatBritánico'
+description: 'Structure your curriculum by creating Academic Levels and Courses, linking prerequisites, and understanding how enrollment prerequisite checks work.'
+---
+
+MatBritánico organises its curriculum as a two-tier hierarchy: **Academic Levels** group related **Courses**, and courses can reference each other through an optional prerequisite chain. Setting this catalog up correctly determines which sections can be opened, which students qualify for enrollment, and how the curriculum pathway map is displayed to administrators. This page covers every operation in both tiers.
+
+<Columns cols={2}>
+  <Card title="Academic levels" icon="layer-group" href="#academic-levels">
+    Create and manage top-level containers such as Basic, Intermediate, and Advanced.
+  </Card>
+  <Card title="Courses" icon="book-open" href="#courses">
+    Add individual courses, assign them to a level, and optionally chain them with prerequisites.
+  </Card>
+</Columns>
+
+## How the two-tier catalog works
+
+Every course must belong to exactly one Academic Level. The level is a pure organisational label — it does not carry scheduling or capacity data. Courses within the same level can form a prerequisite chain, and the system checks that chain at enrollment time before a student can be registered in a section.
+
+---
+
+## Academic levels
+
+### Academic Level data model
+
+| Field | Type | Constraints | Notes |
+|---|---|---|---|
+| `level_id` | `NUMBER` | Primary key, auto-generated | Internal identifier |
+| `name` | `VARCHAR2(50)` | `NOT NULL`, `UNIQUE` | Examples: `Basic`, `Intermediate`, `Advanced` |
+
+### Create an academic level
+
+<Steps>
+  <Step title="Navigate to the Academic Levels page">
+    Open the **Academic Levels** page from the administration sidebar (`/academic-levels`).
+  </Step>
+  <Step title="Add a new level">
+    Use the level creation form to enter a unique name and save. The system calls `PKG_ADMIN_BASE.create_academic_level`, which inserts the row and returns the new `level_id`.
+  </Step>
+  <Step title="Confirm the level appears">
+    After saving, the new level appears in the levels list. You can now add courses to it.
+  </Step>
+</Steps>
+
+### Edit an academic level
+
+Select the level you want to rename and submit the updated name. The system calls `PKG_ADMIN_BASE.update_academic_level`.
+
+<Note>
+Level names must remain unique. Submitting a name that already belongs to another level returns a **409 Conflict** response with code `DUP_VAL_ON_INDEX`.
+</Note>
+
+### Delete an academic level
+
+<Warning>
+You cannot delete an Academic Level that has courses linked to it. The foreign key constraint `fk_course_level` on the `Course` table triggers **ORA-02292**, which the API surfaces as:
+
+> "Cannot delete this level because it has active courses linked to it."
+
+Delete or reassign all courses within the level before attempting to remove it. Error code `20103` means the level ID was not found.
+</Warning>
+
+---
+
+## Courses
+
+### Course data model
+
+| Field | Type | Constraints | Notes |
+|---|---|---|---|
+| `course_id` | `NUMBER` | Primary key, auto-generated | Internal identifier |
+| `level_id` | `NUMBER` | `NOT NULL`, FK → `Academic_Level` | The level this course belongs to |
+| `name` | `VARCHAR2(100)` | `NOT NULL` | Course display name, e.g. `Basic 1` |
+| `prerequisite_id` | `NUMBER` | Nullable, FK → `Course` (self-referencing) | The course a student must have passed before enrolling here |
+
+### Create a course
+
+<Steps>
+  <Step title="Open the course creation form">
+    On the Courses page, click **Add Course**. The course form opens.
+  </Step>
+  <Step title="Enter the course name">
+    Type a unique course name (e.g., `Basic 1`). If a course with that name already exists, the system returns a **409** error.
+  </Step>
+  <Step title="Select an Academic Level">
+    Choose the level this course belongs to from the **Academic Level** dropdown. The list is populated from `GET /api/academic-levels/`.
+  </Step>
+  <Step title="Set a prerequisite (optional)">
+    Select a prerequisite course from the **Prerequisite** dropdown, or leave it empty if this is an entry-level course.
+
+    <Info>
+    Leaving the prerequisite empty sends an empty string to the API. The view explicitly converts an empty string to `NULL` before calling `PKG_ADMIN_BASE.create_course`, so no prerequisite is stored in the database.
+    </Info>
+  </Step>
+  <Step title="Save">
+    Click **Save Course**. The system calls `PKG_ADMIN_BASE.create_course` and the course appears in the list under its assigned level.
+  </Step>
+</Steps>
+
+### Edit a course
+
+Open the edit form for any course in the Courses list. You can change the name, level, or prerequisite. Click **Save Course** to apply.
+
+<Note>
+Changing the `level_id` of a course reassigns it to a different academic level.
+</Note>
+
+The API calls `PKG_ADMIN_BASE.update_course`. As with creation, an empty prerequisite selection is converted to `NULL` before the update.
+
+### How prerequisites work in enrollment
+
+When a student is enrolled in a section, the system calls the `check_prerequisites` function inside `PKG_ENROLLMENT_TRANS` before the enrollment record is created.
+
+```sql
+FUNCTION check_prerequisites(p_student_id IN NUMBER, p_course_id IN NUMBER) RETURN VARCHAR2
+```
+
+The function works as follows:
+
+1. It reads the `prerequisite_id` from the target course.
+2. If `prerequisite_id IS NULL`, it returns `'Y'` immediately — the course is open to all students.
+3. If a prerequisite exists, it counts enrollments for that student where `s.course_id = v_prereq_id AND e.is_approved = 1`.
+4. If the count is greater than zero, it returns `'Y'` (student may enroll).
+5. If the count is zero, it returns the error string `'ERROR: Student has not passed the prerequisite course.'`, which causes the enrollment procedure to raise **ORA-20202** and abort.
+
+<Warning>
+A student who is currently enrolled in the prerequisite course but has not yet received a passing grade (`is_approved = 1`) does **not** satisfy the prerequisite check. The course must be fully completed and approved before the next course becomes available.
+</Warning>
+
+### Levels vs. courses workflow
+
+The administration interface manages both Academic Levels and Courses. Use the tabs below to see the relevant workflow at a glance.
+
+<Tabs>
+  <Tab title="Academic levels workflow">
+    1. Open the **Academic Levels** page (`/academic-levels`).
+    2. Create, rename, or delete levels using the level controls.
+    3. A level can only be deleted when it contains no courses.
+  </Tab>
+  <Tab title="Courses workflow">
+    1. Open the **Courses** page, then click **Add Course**.
+    2. Set the name, level, and optional prerequisite.
+    3. Save — the course appears in the list under its assigned level.
+    4. Use the edit action on any existing course to change its name, level, or prerequisite.
+  </Tab>
+</Tabs>

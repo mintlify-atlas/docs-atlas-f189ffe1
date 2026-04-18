@@ -1,0 +1,201 @@
+---
+title: "Courses API — MatBritánico Catalog Reference"
+description: "List, create, and update courses under academic levels via /api/courses/. Supports optional prerequisites resolved through a self-join on the Course table."
+---
+
+Courses belong to a single academic level and may optionally declare a prerequisite course. All write operations route through the `PKG_ADMIN_BASE` Oracle package. The list endpoint returns full denormalized data (level name, prerequisite name) in a single query so the frontend never needs secondary lookups.
+
+## GET /api/courses/
+
+Returns all courses ordered by `level_id` then `course_id`, with level name and prerequisite name resolved via SQL joins.
+
+### Response — 200
+
+Returns an array of objects:
+
+<ResponseField name="course_id" type="number">Primary key of the course.</ResponseField>
+<ResponseField name="course_name" type="string">Name of the course.</ResponseField>
+<ResponseField name="level_id" type="number">Foreign key referencing `Academic_Level`.</ResponseField>
+<ResponseField name="level_name" type="string">Display name of the owning academic level, resolved via `JOIN Academic_Level`.</ResponseField>
+<ResponseField name="prerequisite_id" type="number | null">
+  `course_id` of the prerequisite course, or `null` if none is set.
+</ResponseField>
+<ResponseField name="prereq_name" type="string | null">
+  Name of the prerequisite course, resolved via `LEFT JOIN Course`, or `null` if no prerequisite exists.
+</ResponseField>
+
+```bash
+curl -s http://localhost:8000/api/courses/ \
+  -H "Authorization: Bearer <token>"
+```
+
+```json
+[
+  {
+    "course_id": 1,
+    "course_name": "English Básico I",
+    "level_id": 1,
+    "level_name": "Básico",
+    "prerequisite_id": null,
+    "prereq_name": null
+  },
+  {
+    "course_id": 2,
+    "course_name": "English Básico II",
+    "level_id": 1,
+    "level_name": "Básico",
+    "prerequisite_id": 1,
+    "prereq_name": "English Básico I"
+  }
+]
+```
+
+---
+
+## POST /api/courses/
+
+Creates a new course by calling `PKG_ADMIN_BASE.create_course(level_id, name, prerequisite_id, OUT course_id)`. Pass an empty string or omit `prerequisite_id` to create a course with no prerequisite — the API converts `""` to `NULL` before passing it to the procedure.
+
+### Request body
+
+<ParamField body="level_id" type="number" required>
+  Foreign key of the academic level this course belongs to. Obtain valid values from `GET /api/academic-levels/`.
+</ParamField>
+
+<ParamField body="name" type="string" required>
+  Display name for the new course. Must be unique across all courses.
+</ParamField>
+
+<ParamField body="prerequisite_id" type="number | string">
+  `course_id` of the required prerequisite. Pass an empty string (`""`) or omit the field entirely to create a course with no prerequisite; the API normalizes both to `NULL`.
+</ParamField>
+
+### Response — 201
+
+<ResponseField name="status" type="string">`"success"`</ResponseField>
+<ResponseField name="course_id" type="number">Primary key assigned to the new course.</ResponseField>
+
+### Error responses
+
+| Status | Body | Cause |
+|--------|------|-------|
+| 409 | `{"error": "This course name already exists."}` | `ORA-00001` unique constraint violation |
+| 500 | `{"error": "Server Error: <detail>"}` | Unexpected exception |
+
+```bash
+# Course with a prerequisite
+curl -s -X POST http://localhost:8000/api/courses/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "level_id": 1,
+    "name": "English Básico II",
+    "prerequisite_id": 1
+  }'
+```
+
+```json
+{ "status": "success", "course_id": 2 }
+```
+
+```bash
+# Course without a prerequisite
+curl -s -X POST http://localhost:8000/api/courses/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "level_id": 1,
+    "name": "English Básico I",
+    "prerequisite_id": ""
+  }'
+```
+
+---
+
+## PUT /api/courses/\<id\>/
+
+Updates a course's level, name, and/or prerequisite by calling `PKG_ADMIN_BASE.update_course(course_id, level_id, name, prerequisite_id)`. As with `POST`, an empty string for `prerequisite_id` is converted to `NULL`.
+
+### Path parameter
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `id` | integer | `course_id` of the course to update |
+
+### Request body
+
+<ParamField body="level_id" type="number" required>
+  Foreign key of the academic level to assign the course to.
+</ParamField>
+
+<ParamField body="name" type="string" required>
+  Updated course name. Must remain unique across all courses.
+</ParamField>
+
+<ParamField body="prerequisite_id" type="number | string">
+  Updated prerequisite `course_id`. Pass `""` or omit to clear the prerequisite (sets `NULL` in the database).
+</ParamField>
+
+### Response — 200
+
+<ResponseField name="status" type="string">`"success"`</ResponseField>
+<ResponseField name="message" type="string">`"Course updated correctly"`</ResponseField>
+
+### Error responses
+
+| Status | Body | Cause |
+|--------|------|-------|
+| 409 | `{"error": "This course name already exists."}` | `ORA-00001` unique constraint violation |
+| 500 | `{"error": "<detail>"}` | Unexpected exception |
+
+<Note>
+  `PUT /api/courses/<id>/` does not return a 404 on a missing `course_id`; the underlying Oracle procedure raises an unhandled exception that surfaces as a 500. Validate that the course exists with `GET /api/courses/` before calling this endpoint.
+</Note>
+
+```bash
+curl -s -X PUT http://localhost:8000/api/courses/2/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "level_id": 1,
+    "name": "English Básico II",
+    "prerequisite_id": 1
+  }'
+```
+
+```json
+{ "status": "success", "message": "Course updated correctly" }
+```
+
+---
+
+## DELETE /api/courses/\<id\>/
+
+Deletes a course record directly from the `Course` table.
+
+### Path parameter
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `id` | integer | `course_id` of the course to delete |
+
+### Response — 200
+
+<ResponseField name="status" type="string">`"success"`</ResponseField>
+<ResponseField name="message" type="string">`"Course deleted correctly"`</ResponseField>
+
+### Error responses
+
+| Status | Body | Cause |
+|--------|------|-------|
+| 400 | `{"error": "..."}` | Oracle integrity constraint — another record (e.g., a Section) references this course |
+| 500 | `{"error": "<detail>"}` | Unexpected exception |
+
+<Warning>
+  Deleting a course that is referenced by existing sections or used as a prerequisite by another course will fail with a foreign key constraint error. Remove or reassign dependent records first.
+</Warning>
+
+```bash
+curl -s -X DELETE http://localhost:8000/api/courses/2/ \
+  -H "Authorization: Bearer <token>"
+```

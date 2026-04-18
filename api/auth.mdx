@@ -1,0 +1,85 @@
+---
+title: "Authenticate with the MatBritánico API"
+description: "POST /api/login/ validates credentials against System_User, returns a JWT access token with embedded username and role claims for all subsequent requests."
+---
+
+MatBritánico uses JWT bearer tokens for authentication. Call `POST /api/login/` with your credentials to receive a short-lived access token, then pass it as an `Authorization: Bearer <token>` header on every protected request. The token embeds the caller's `username` and `role` claims so downstream services never need a separate lookup.
+
+## POST /api/login/
+
+Validates the supplied credentials against the `System_User` table (active users only) and, on success, mints a JWT access token via `rest_framework_simplejwt`.
+
+### Request body
+
+<ParamField body="username" type="string" required>
+  Username of the system user. Must match an active record in `System_User` (`is_active = 1`).
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Plaintext password. The API compares it against the stored Django-hashed value using `check_password`.
+</ParamField>
+
+### Success response — 200
+
+<ResponseField name="status" type="string">
+  Always `"success"` on a successful login.
+</ResponseField>
+
+<ResponseField name="access" type="string">
+  Signed JWT access token. Include this value in the `Authorization` header of all subsequent requests as `Bearer <access>`.
+</ResponseField>
+
+<ResponseField name="user" type="object">
+  <Expandable title="user fields">
+    <ResponseField name="id" type="number">
+      Numeric primary key of the authenticated user (`user_id`).
+    </ResponseField>
+    <ResponseField name="username" type="string">
+      Username as stored in `System_User`.
+    </ResponseField>
+    <ResponseField name="role" type="string">
+      Role assigned to the user. One of `"ADMIN"` or `"RECEPTIONIST"`. The frontend uses this value to route: `ADMIN` → `/admin` (redirects to `/students`), `RECEPTIONIST` → `/recepcion` (redirects to `/enrollments`).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Error responses
+
+| Status | Body | Cause |
+|--------|------|-------|
+| 401 | `{"error": "Contraseña incorrecta"}` | Credentials found but password does not match |
+| 401 | `{"error": "Usuario no encontrado"}` | No active user with that username exists |
+| 500 | `{"error": "Error: <detail>"}` | Unexpected server-side exception |
+
+### Example
+
+```bash
+curl -s -X POST http://localhost:8000/api/login/ \
+  -H "Content-Type: application/json" \
+  -d '{"username": "jsmith", "password": "s3cr3t"}'
+```
+
+```json
+{
+  "status": "success",
+  "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "user": {
+    "id": 4,
+    "username": "jsmith",
+    "role": "ADMIN"
+  }
+}
+```
+
+<Note>
+  The JWT payload includes custom claims `username` and `role` (set at `views.py` lines 36–37). Decode the token on the client to read the role without an additional round-trip.
+</Note>
+
+## Using the token
+
+Pass the access token in the `Authorization` header on every protected request:
+
+```bash
+curl -s http://localhost:8000/api/students/ \
+  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+```

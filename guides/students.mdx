@@ -1,0 +1,124 @@
+---
+title: 'Manage Students in MatBritánico'
+description: 'Register, search, edit, and remove student records. Understand data constraints, duplicate detection, and enrollment-linked deletion rules.'
+---
+
+The student registry is the foundation of MatBritánico's academic workflow. Every enrollment, grade record, and academic history entry originates from a student record, so maintaining accurate and complete student data is critical. This page walks you through every operation the **Student Management** module supports — from registering a new learner to understanding why a deletion might be rejected.
+
+<Columns cols={3}>
+  <Card title="Register a student" icon="user-plus" href="#register-a-new-student">
+    Open the side drawer and submit the registration form.
+  </Card>
+  <Card title="Search and filter" icon="magnifying-glass" href="#search-and-filter-students">
+    Narrow the table by name, document number, doc type, or gender.
+  </Card>
+  <Card title="Edit a record" icon="pen-to-square" href="#edit-a-student-record">
+    Update mutable fields. Immutable fields are locked after creation.
+  </Card>
+</Columns>
+
+## Student data model
+
+The `Student` table stores all personally identifiable and contact information for each learner.
+
+| Field | Type | Constraints | Notes |
+|---|---|---|---|
+| `student_id` | `NUMBER` | Primary key, auto-generated | Internal database identifier |
+| `student_code` | `VARCHAR2(6)` | `UNIQUE`, nullable | Auto-generated from `student_code_seq` (starts at 100045); can be left blank on registration |
+| `doc_type_id` | `NUMBER` | `NOT NULL`, FK → `Document_Type` | References the document type catalog |
+| `document_number` | `VARCHAR2(20)` | `NOT NULL`, `UNIQUE` | Must be unique across all students |
+| `first_name` | `VARCHAR2(100)` | `NOT NULL` | — |
+| `last_name` | `VARCHAR2(100)` | `NOT NULL` | — |
+| `gender` | `CHAR(1)` | `CHECK (gender IN ('M', 'F', 'O'))` | `M` = Male, `F` = Female, `O` = Other |
+| `email` | `VARCHAR2(150)` | `UNIQUE` | Must be unique across all students |
+| `phone` | `VARCHAR2(20)` | Nullable | — |
+| `birth_date` | `DATE` | Nullable | — |
+
+<Note>
+The `student_code` is drawn from the Oracle sequence `student_code_seq`. If you leave the field blank during registration, the sequence automatically assigns the next value. You cannot change the code after saving.
+</Note>
+
+## Register a new student
+
+Open the **Student Management** page and click **New Student** in the top-right corner. A slide-over drawer opens from the right side of the screen. Fill in the three sections of the form and then click **Save**.
+
+<Steps>
+  <Step title="Open the registration drawer">
+    Click the **New Student** button in the top-right corner of the Student Management page. The registration drawer slides in from the right.
+  </Step>
+  <Step title="Fill in identification details">
+    Select a **Document Type** from the dropdown (populated from the `Document_Type` catalog), then enter the student's **Document Number**.
+
+    Leave the **Institutional Code** field blank to let the system auto-generate a code from `student_code_seq`. If you want a specific code, type it now — you cannot change it after saving.
+  </Step>
+  <Step title="Enter personal data">
+    Provide the student's **First Name**, **Last Name**, **Birth Date**, and **Gender** (`Male`, `Female`, or `Other`).
+
+    <Warning>
+    `Birth Date` and `Gender` are permanently locked after the record is saved. You cannot edit them through the update form.
+    </Warning>
+  </Step>
+  <Step title="Add contact information">
+    Enter the student's **Email Address** and **Phone Number**. The email address must be unique across all student records.
+  </Step>
+  <Step title="Save the record">
+    Click **Save**. The system calls `PKG_ADMIN_BASE.create_student`, which inserts the row and returns the new `student_id`. The drawer closes and the table refreshes automatically.
+  </Step>
+</Steps>
+
+## Search and filter students
+
+The student table supports real-time filtering without a page reload.
+
+- **Search bar** — Type any part of the student's first name, last name, or document number. The filter applies across all three fields simultaneously.
+- **Document Type filter** — Select a specific document type (e.g., DNI, Passport) from the dropdown to show only students who hold that document. Select **All Documents** to clear the filter.
+- **Gender filter** — Choose `Male (M)`, `Female (F)`, or `Other (O)` to narrow results by gender. Select **All Genders** to clear the filter.
+
+All three filters work together. The table updates as you type or change any dropdown.
+
+## Edit a student record
+
+Click the **Edit** icon (pencil) on any row to open the drawer pre-populated with that student's data.
+
+<Note>
+When editing an existing record, the following fields are **disabled and cannot be changed**:
+
+- `student_code` — locked to preserve the institutional identifier
+- `birth_date` — locked after creation
+- `gender` — locked after creation
+
+You can update: `first_name`, `last_name`, `email`, and `phone`.
+</Note>
+
+Click **Save** to submit. The system calls `PKG_ADMIN_BASE.update_student`, which updates only the four editable fields. Error code `20102` means the student ID was not found — this should not occur through the UI under normal circumstances.
+
+## Delete a student
+
+Click the **Delete** icon (trash) on any row. A confirmation dialog appears warning you that the action cannot be undone. Click **Delete** to confirm.
+
+<Warning>
+Deletion fails if the student has any enrollment records in the `Enrollment` table. The database enforces this via a foreign key constraint (`fk_enroll_student`). When this constraint is violated, Oracle raises **ORA-02292**, which the API translates into the following error message:
+
+> "Cannot delete student because they have active enrollments."
+
+You must remove or reassign all enrollment records before deleting a student.
+</Warning>
+
+## Duplicate detection
+
+When you save a new student, error code **20101** (`DUP_VAL_ON_INDEX`) means one of the three unique fields conflicts with an existing record:
+
+- `student_code` (if manually supplied)
+- `document_number`
+- `email`
+
+The form highlights all three fields simultaneously because the database exception does not specify which column caused the conflict. Review each highlighted field and correct the value before retrying.
+
+```sql
+-- Oracle error raised by create_student on duplicate
+RAISE_APPLICATION_ERROR(-20101, 'Student code, document number or email already exists.');
+```
+
+<Tip>
+If you are unsure whether a student already exists, use the search bar to look up the document number or email before opening the registration drawer.
+</Tip>

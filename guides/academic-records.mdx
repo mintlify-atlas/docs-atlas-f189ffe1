@@ -1,0 +1,103 @@
+---
+title: "View a Student's Full Academic History"
+description: "Access per-student academic records showing every enrollment, term, course, grade, and EN CURSO, APROBADO, or REPROBADO status ordered newest first."
+---
+
+A student's academic record is a complete chronological log of every course they have ever enrolled in at MatBritánico. It shows the term, academic level, course name, final grade, and a computed status for each enrollment — giving Receptionists and Administrators an instant picture of a student's progress, past failures, and currently active courses. Records are ordered newest first so the most relevant information is always at the top.
+
+<Columns cols={3}>
+  <Card title="Access a record" icon="eye" href="#access-a-students-record">
+    Open academic history from the Students list.
+  </Card>
+  <Card title="Status values explained" icon="circle-info" href="#enrollment-status-values">
+    Understand EN CURSO, APROBADO, and REPROBADO.
+  </Card>
+  <Card title="What each column means" icon="table-columns" href="#data-shown-in-the-academic-history">
+    Term, level, course, grade, and status fields.
+  </Card>
+</Columns>
+
+## Access a student's record
+
+The academic history view is available at the `/records` route, accessible to users with the **Receptionist** or **Admin** role. You reach an individual student's record directly from the Students list.
+
+<Steps>
+  <Step title="Open the Students page">
+    Navigate to **Students** in the sidebar. The page lists all registered students with their student code, document number, name, and contact details.
+  </Step>
+  <Step title="Click the Visibility icon">
+    Locate the student whose history you want to review. On their row, click the **Visibility** icon (eye). This action navigates to `/records` and loads that student's academic history by passing their `student_id` to `PKG_ENROLLMENT_TRANS.get_academic_history`.
+  </Step>
+  <Step title="Review the history table">
+    The table populates with one row per enrollment, ordered by `enrollment_date` descending. The most recent enrollment appears at the top. Use the status column to quickly identify active, passed, and failed courses.
+  </Step>
+</Steps>
+
+<Note>
+Academic history is per-student. Each time you click the Visibility icon on a different student, the view replaces the previous history with the selected student's records. There is no combined multi-student view.
+</Note>
+
+## Data shown in the academic history
+
+The `get_academic_history` stored procedure opens a cursor that joins `Enrollment`, `Section`, `Academic_Term`, `Course`, and `Academic_Level` to produce a single unified view. Every column in the result comes directly from these tables.
+
+| Column | Source | Description |
+|---|---|---|
+| Enrollment date | `Enrollment.enrollment_date` | Timestamp when the enrollment was registered, shown descending |
+| Term | `Academic_Term.name` | The academic term (e.g., `2026-I`) in which the section ran |
+| Academic level | `Academic_Level.name` | The level the course belongs to (e.g., Basic, Intermediate, Advanced) |
+| Course | `Course.name` | The name of the enrolled course |
+| Final grade | `Enrollment.final_grade` | A number between 0 and 100, or blank if not yet recorded |
+| Status | Computed | One of three values — see below |
+
+```sql
+-- Excerpt from get_academic_history
+SELECT
+    e.enrollment_date,
+    term.name      AS term_name,
+    lvl.name       AS level_name,
+    c.name         AS course_name,
+    e.final_grade,
+    CASE
+        WHEN e.final_grade IS NULL THEN 'EN CURSO'
+        WHEN e.is_approved = 1     THEN 'APROBADO'
+        ELSE                            'REPROBADO'
+    END AS status
+FROM Enrollment e
+JOIN Section s         ON e.section_id = s.section_id
+JOIN Academic_Term term ON s.term_id   = term.term_id
+JOIN Course c           ON s.course_id  = c.course_id
+JOIN Academic_Level lvl ON c.level_id   = lvl.level_id
+WHERE e.student_id = p_student_id
+ORDER BY e.enrollment_date DESC;
+```
+
+## Enrollment status values
+
+The `status` column is a computed field — it is never stored in the database. The database derives it from `final_grade` and `is_approved` at query time, so it always reflects the current state of the enrollment row.
+
+<AccordionGroup>
+  <Accordion title="EN CURSO — course in progress" icon="clock" defaultOpen={true}>
+    Displayed when `final_grade IS NULL`. The student is actively enrolled in the course and the end-of-cycle grade has not been recorded yet. This is the initial state for every enrollment immediately after registration.
+
+    You cannot distinguish between a student who is actively attending and one whose grade was simply never entered — both show as `EN CURSO` until `record_final_grade` is called.
+  </Accordion>
+  <Accordion title="APROBADO — course passed" icon="circle-check">
+    Displayed when `is_approved = 1`. The student received a final grade of **70 or higher** when the Receptionist or Administrator recorded their grade. A passed course (`is_approved = 1`) satisfies the prerequisite requirement for any course that lists it as a dependency — see [prerequisite checking](/guides/enrollment#rule-2--prerequisite-check) for details.
+  </Accordion>
+  <Accordion title="REPROBADO — course failed" icon="circle-xmark">
+    Displayed when `final_grade IS NOT NULL` and `is_approved = 0`. The student received a final grade **below 70**. A failed enrollment does **not** satisfy prerequisites. The student must retake the course in a future term and achieve a passing grade before they can advance to dependent courses.
+  </Accordion>
+</AccordionGroup>
+
+<Info>
+The 70-point pass threshold is enforced by the `record_final_grade` procedure in `PKG_ENROLLMENT_TRANS`. The academic history view simply reads the `is_approved` value that was set when the grade was recorded — it does not recalculate the threshold. See [Recording final grades](/guides/grading) for the full grading process.
+</Info>
+
+## Understanding the ordering
+
+Results are ordered by `enrollment_date DESC`, meaning the most recently registered enrollment always appears first. Because a student may enroll in courses across multiple terms, the history may interleave enrollments from different academic levels and terms. Use the **Term** and **Academic level** columns to group entries mentally.
+
+<Tip>
+When you are evaluating a student's eligibility for a new enrollment, scan the history for the prerequisite course and confirm its status shows **APROBADO**. Any row showing **REPROBADO** or **EN CURSO** for that course means the prerequisite is not yet satisfied.
+</Tip>

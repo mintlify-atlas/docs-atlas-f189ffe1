@@ -1,0 +1,115 @@
+---
+title: "Set up the MatBritánico Oracle Database"
+description: "Run four SQL scripts in order to create the Oracle XE tablespaces, matBrita user, 12 application tables, indexes, and PL/SQL packages for MatBritánico."
+---
+
+MatBritánico stores all of its data in an Oracle XE 21c database running inside the `XEPDB1` pluggable database container. Four SQL scripts in the `scripts/` directory must be executed in order to build the full schema: start with tablespace and user creation, then objects, then programming objects, and finally seed data if any exists.
+
+<Steps>
+  <Step title="Install Oracle XE 21c and connect as SYSDBA">
+    Download and install Oracle Database Express Edition 21c for your operating system. Once the service is running, open SQL*Plus or SQL Developer and connect as the `SYS` user with the `SYSDBA` role:
+
+    ```sql
+    sqlplus sys@localhost:1521/XEPDB1 as sysdba
+    ```
+
+    All setup scripts that create tablespaces and users must be run from this privileged session.
+  </Step>
+
+  <Step title="Run MatBritanico_SCHEMAS.sql">
+    This script switches the session into the `XEPDB1` container, creates the three tablespaces, and provisions the `matBrita` application user:
+
+    ```sql
+    ALTER SESSION SET CONTAINER = XEPDB1;
+
+    CREATE TABLESPACE DATA_TABLES_MATBRITANICO
+      DATAFILE 'C:\APP\SEBAS\PRODUCT\21C\ORADATA\XE\data_tables_MatBritanico_01.dbf'
+      SIZE 50M AUTOEXTEND ON NEXT 50M MAXSIZE 200M;
+
+    CREATE TABLESPACE INDEXES_MATBRITANICO
+      DATAFILE 'C:\APP\SEBAS\PRODUCT\21C\ORADATA\XE\indexes_MatBritanico_01.dbf'
+      SIZE 20M AUTOEXTEND ON NEXT 20M MAXSIZE 180M;
+
+    CREATE TEMPORARY TABLESPACE TEMP_MATBRITANICO
+      TEMPFILE 'C:\APP\SEBAS\PRODUCT\21C\ORADATA\XE\temp_MatBritanico_02.dbf'
+      SIZE 20M AUTOEXTEND ON NEXT 10M MAXSIZE 50M
+      EXTENT MANAGEMENT LOCAL UNIFORM SIZE 2M;
+
+    CREATE USER matBrita IDENTIFIED BY brita123
+      DEFAULT TABLESPACE DATA_TABLES_MATBRITANICO
+      TEMPORARY TABLESPACE TEMP_MATBRITANICO
+      QUOTA UNLIMITED ON DATA_TABLES_MATBRITANICO
+      QUOTA UNLIMITED ON INDEXES_MATBRITANICO;
+
+    GRANT CONNECT, RESOURCE TO matBrita;
+    GRANT CREATE VIEW, CREATE SYNONYM, CREATE SEQUENCE,
+          CREATE TRIGGER, CREATE PROCEDURE, CREATE TYPE TO matBrita;
+    GRANT CREATE SESSION TO matBrita;
+    ```
+
+    Adjust the `DATAFILE` and `TEMPFILE` paths to match your Oracle installation directory if it differs from the default Windows path shown above.
+  </Step>
+
+  <Step title="Connect as matBrita and run MatBritanico_Objects.sql">
+    Close your SYSDBA session and reconnect as the newly created `matBrita` user before running the objects script:
+
+    ```sql
+    sqlplus matBrita/brita123@localhost:1521/XEPDB1
+    ```
+
+    `MatBritanico_Objects.sql` creates the 12 application tables and their associated indexes:
+
+    | Table | Purpose |
+    |---|---|
+    | `Document_Type` | Lookup for identity document categories |
+    | `Student` | Student master records |
+    | `Employee` | Employee master records |
+    | `System_User` | Application login accounts |
+    | `Academic_Level` | Education level catalog (e.g., undergraduate) |
+    | `Course` | Course catalog |
+    | `Teacher` | Teacher profile linked to Employee |
+    | `Schedule` | Class meeting time slots |
+    | `Classroom` | Physical or virtual room definitions |
+    | `Academic_Term` | Semester / term periods |
+    | `Section` | Course sections per term and teacher |
+    | `Enrollment` | Student-to-section enrollment records |
+  </Step>
+
+  <Step title="Run MatBritanico_ProgrammingObjects.sql">
+    Still connected as `matBrita`, execute the programming objects script. It creates the following PL/SQL packages and the student code sequence:
+
+    - **`PKG_ADMIN_BASE`** — general administrative operations
+    - **`PKG_ENROLLMENT_TRANS`** — enrollment transaction logic
+    - **`PKG_SYSTEM_SECURITY`** — authentication and access-control procedures
+    - **`student_code_seq`** — sequence used to auto-generate student codes
+
+    Run the script from SQL*Plus:
+
+    ```bash
+    @scripts/MatBritanico_ProgrammingObjects.sql
+    ```
+  </Step>
+
+  <Step title="Verify the connection">
+    Confirm that the schema is reachable with the credentials the Django backend will use:
+
+    ```sql
+    sqlplus matBrita/brita123@localhost:1521/XEPDB1
+    SELECT table_name FROM user_tables ORDER BY table_name;
+    ```
+
+    You should see all 12 tables listed. The connection string for any client tool is:
+
+    ```
+    Host:     localhost
+    Port:     1521
+    Service:  XEPDB1
+    User:     matBrita
+    Password: brita123
+    ```
+  </Step>
+</Steps>
+
+<Warning>
+  The default credentials (`matBrita` / `brita123`) and the datafile paths are development defaults only. Change the password and update `settings.py` before deploying to any shared or production environment.
+</Warning>

@@ -1,0 +1,49 @@
+---
+title: "Introduction to MatBritánico"
+description: "Overview of MatBritánico: a role-based academic system on React, Django REST Framework, and Oracle XE covering enrollment, course catalogs, and grading."
+---
+
+MatBritánico is a web-based academic management system built for language institutes. It covers the full operational lifecycle — from registering students and building the course catalog, to opening term sections and processing enrollments — through a role-restricted interface backed by a transactional Oracle database. Two user roles, Admin and Receptionist, each have access to the specific workflows they own, keeping permissions tightly scoped and audit-ready.
+
+## Key features
+
+<Columns cols={2}>
+  <Card title="Role-based authentication" icon="shield-check" href="/architecture">
+    JWT tokens carry the user's role (`ADMIN` or `RECEPTIONIST`). The app decodes the token on login and routes each role to the correct starting page automatically.
+  </Card>
+  <Card title="Student registration" icon="user-plus" href="/guides/students">
+    New students receive an auto-generated code from the `student_code_seq` sequence (starting at 100045). Document number and email are enforced as unique across the system.
+  </Card>
+  <Card title="Academic catalog" icon="book-open" href="/guides/academic-catalog">
+    Academic levels group courses in a hierarchy. Each course can reference an optional prerequisite, enabling sequential learning paths (e.g., Basic → Intermediate → Advanced).
+  </Card>
+  <Card title="Section management" icon="calendar-days" href="/guides/sections">
+    Admins open sections by assigning a course, academic term, teacher, schedule, classroom, and seat capacity. Available seats are tracked separately from total capacity.
+  </Card>
+  <Card title="Safe concurrent enrollment" icon="lock" href="/guides/enrollment">
+    The `PKG_ENROLLMENT_TRANS.register_enrollment` procedure uses a `FOR UPDATE` row lock on the section to prevent double-booking under concurrent requests. Prerequisite completion is verified before the seat is reserved.
+  </Card>
+  <Card title="Grading and academic history" icon="chart-bar" href="/guides/grading">
+    Final grades are recorded per enrollment. A score of 70 or above marks the enrollment as approved. The `get_academic_history` procedure returns the full transcript for any student, including status for in-progress courses.
+  </Card>
+</Columns>
+
+## User roles
+
+| Capability | Admin | Receptionist |
+|---|---|---|
+| Log in | ✓ | ✓ |
+| Register and edit students | ✓ | — |
+| Manage academic levels and courses | ✓ | — |
+| Open sections | ✓ | — |
+| Process enrollments | ✓ | ✓ |
+| View academic records | ✓ | ✓ |
+| Record final grades | ✓ | — |
+
+<Note>
+  Admins are redirected to `/students` after login. Receptionists are redirected to `/enrollments`. Neither role can access the other's restricted pages.
+</Note>
+
+## How it works
+
+The system is composed of three layers that communicate over HTTP. The **React 18** frontend (built with Vite and Material UI) handles all user interaction. It sends requests via Axios to a **Django REST Framework** API, which authenticates requests using `simplejwt` and executes business logic through stored PL/SQL procedures. All data is persisted in an **Oracle XE** database (service name `XEPDB1`), where two packages — `PKG_ADMIN_BASE` for catalog and student CRUD, and `PKG_ENROLLMENT_TRANS` for enrollment and grading — enforce transactional integrity at the database level.

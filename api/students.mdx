@@ -1,0 +1,204 @@
+---
+title: "Students API — MatBritánico CRUD Reference"
+description: "Manage student records via GET, POST, PUT, and DELETE on /api/students/. Also covers /api/document-types/ for dropdown population."
+---
+
+The Students API lets administrators create, retrieve, update, and delete student records stored in the `Student` table. Creation and updates are handled through Oracle stored procedures in the `PKG_ADMIN_BASE` package to enforce business rules at the database level. Use `/api/document-types/` to populate document-type dropdowns before rendering a student form.
+
+## GET /api/document-types/
+
+Returns all available document types. Call this endpoint before rendering a student creation or edit form to populate the document-type selector.
+
+### Response — 200
+
+Returns an array of objects:
+
+<ResponseField name="doc_type_id" type="number">Numeric primary key of the document type.</ResponseField>
+<ResponseField name="name" type="string">Full name of the document type (e.g., `"Documento Nacional de Identidad"`).</ResponseField>
+<ResponseField name="abbreviation" type="string">Short code displayed in student list rows (e.g., `"DNI"`).</ResponseField>
+
+```bash
+curl -s http://localhost:8000/api/document-types/ \
+  -H "Authorization: Bearer <token>"
+```
+
+```json
+[
+  { "doc_type_id": 1, "name": "Documento Nacional de Identidad", "abbreviation": "DNI" },
+  { "doc_type_id": 2, "name": "Carnet de Extranjería", "abbreviation": "CE" }
+]
+```
+
+---
+
+## GET /api/students/
+
+Returns all students ordered by `student_id DESC`, with each row joined to `Document_Type` to expose the document type abbreviation.
+
+### Response — 200
+
+Returns an array of objects:
+
+<ResponseField name="student_id" type="number">Primary key.</ResponseField>
+<ResponseField name="student_code" type="string">Auto-generated enrollment code assigned by the database procedure.</ResponseField>
+<ResponseField name="document_number" type="string">Student's government-issued ID number.</ResponseField>
+<ResponseField name="first_name" type="string">Given name.</ResponseField>
+<ResponseField name="last_name" type="string">Family name.</ResponseField>
+<ResponseField name="gender" type="string">Single-character gender code (e.g., `"M"` or `"F"`).</ResponseField>
+<ResponseField name="email" type="string">Contact email address.</ResponseField>
+<ResponseField name="phone" type="string">Contact phone number.</ResponseField>
+<ResponseField name="doc_type" type="string">Abbreviation from `Document_Type` (e.g., `"DNI"`).</ResponseField>
+
+```bash
+curl -s http://localhost:8000/api/students/ \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+## POST /api/students/
+
+Creates a new student record by calling `PKG_ADMIN_BASE.create_student` with nine parameters. The procedure assigns `student_code` automatically; the last output parameter returns the new `student_id`.
+
+### Request body
+
+<ParamField body="doc_type_id" type="number" required>
+  Foreign key to `Document_Type`. Obtain valid values from `GET /api/document-types/`.
+</ParamField>
+
+<ParamField body="document_number" type="string" required>
+  Government-issued ID number. Must be unique across all students.
+</ParamField>
+
+<ParamField body="first_name" type="string" required>
+  Student's given name.
+</ParamField>
+
+<ParamField body="last_name" type="string" required>
+  Student's family name.
+</ParamField>
+
+<ParamField body="gender" type="string" required>
+  Single-character gender code. One of `"M"` (Male), `"F"` (Female), or `"O"` (Other). The database enforces this via a `CHECK` constraint.
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Contact email address.
+</ParamField>
+
+<ParamField body="phone" type="string" required>
+  Contact phone number.
+</ParamField>
+
+<ParamField body="birth_date" type="string" required>
+  Date of birth in `YYYY-MM-DD` format.
+</ParamField>
+
+### Response — 201
+
+<ResponseField name="status" type="string">`"success"`</ResponseField>
+<ResponseField name="student_id" type="number">Primary key of the newly created student record.</ResponseField>
+
+### Error responses
+
+| Status | Body | Cause |
+|--------|------|-------|
+| 409 | `{"error": "The value is already recorded", "code": "DUP_VAL_ON_INDEX"}` | `document_number` already exists (ORA error code 20101) |
+| 500 | `{"error": "Server Error: <detail>"}` | Unexpected exception |
+
+```bash
+curl -s -X POST http://localhost:8000/api/students/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "doc_type_id": 1,
+    "document_number": "12345678",
+    "first_name": "Ana",
+    "last_name": "García",
+    "gender": "F",
+    "email": "ana.garcia@email.com",
+    "phone": "987654321",
+    "birth_date": "2000-03-15"
+  }'
+```
+
+```json
+{ "status": "success", "student_id": 42 }
+```
+
+---
+
+## PUT /api/students/\<id\>/
+
+Updates the editable fields of an existing student by calling `PKG_ADMIN_BASE.update_student`. Only the four contact/name fields can be changed; `document_number`, `doc_type_id`, `gender`, and `birth_date` are immutable after creation.
+
+### Path parameter
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `id` | integer | `student_id` of the student to update |
+
+### Request body
+
+<ParamField body="first_name" type="string" required>Updated given name.</ParamField>
+<ParamField body="last_name" type="string" required>Updated family name.</ParamField>
+<ParamField body="email" type="string" required>Updated email address.</ParamField>
+<ParamField body="phone" type="string" required>Updated phone number.</ParamField>
+
+### Response — 200
+
+<ResponseField name="status" type="string">`"success"`</ResponseField>
+<ResponseField name="message" type="string">`"Student updated correctly"`</ResponseField>
+
+### Error responses
+
+| Status | Body | Cause |
+|--------|------|-------|
+| 404 | `{"error": "Student not found"}` | No student with the given `id` (ORA error code 20102) |
+| 500 | `{"error": "<detail>"}` | Unexpected exception |
+
+```bash
+curl -s -X PUT http://localhost:8000/api/students/42/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "first_name": "Ana María",
+    "last_name": "García",
+    "email": "ana.m.garcia@email.com",
+    "phone": "912345678"
+  }'
+```
+
+---
+
+## DELETE /api/students/\<id\>/
+
+Deletes a student record with a direct `DELETE FROM Student` query.
+
+### Path parameter
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `id` | integer | `student_id` of the student to delete |
+
+### Response — 200
+
+<ResponseField name="status" type="string">`"success"`</ResponseField>
+<ResponseField name="message" type="string">`"Student deleted correctly"`</ResponseField>
+
+### Error responses
+
+| Status | Body | Cause |
+|--------|------|-------|
+| 404 | `{"error": "Student not found"}` | No row matched the given `id` |
+| 400 | `{"error": "Cannot delete student because they have active enrollments."}` | Oracle integrity constraint `ORA-02292` — child enrollment rows exist |
+| 500 | `{"error": "<detail>"}` | Unexpected exception |
+
+<Warning>
+  Deleting a student is irreversible. If the student has any enrollment records, the API returns **400** and the record is not removed. Remove enrollments first before retrying.
+</Warning>
+
+```bash
+curl -s -X DELETE http://localhost:8000/api/students/42/ \
+  -H "Authorization: Bearer <token>"
+```

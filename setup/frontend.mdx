@@ -1,0 +1,70 @@
+---
+title: "Install and Run the React Frontend"
+description: "Install Node dependencies, review the Axios base URL configuration, and start the Vite dev server for the MatBritánico React frontend at localhost:5173."
+---
+
+The MatBritánico frontend is a React 18 single-page application scaffolded with Vite 8. It uses Material UI v9 for all UI components, React Router v7 for client-side navigation, and Axios for authenticated HTTP calls to the Django REST API. Both the frontend dev server and the Django backend must be running at the same time for the application to work.
+
+<Steps>
+  <Step title="Install dependencies">
+    From the `frontend/` directory, install all Node packages declared in `package.json`:
+
+    ```bash
+    npm install
+    ```
+
+    The key runtime dependencies and their pinned versions are:
+
+    | Package | Version | Purpose |
+    |---|---|---|
+    | `react` / `react-dom` | ^18.3.1 | Core UI library |
+    | `@mui/material` | ^9.0.0 | Component library |
+    | `@mui/icons-material` | ^9.0.0 | MUI icon set |
+    | `@emotion/react` / `@emotion/styled` | ^11.14.x | MUI styling engine |
+    | `react-router-dom` | ^7.14.1 | Client-side routing |
+    | `axios` | ^1.15.0 | HTTP client |
+    | `react-big-calendar` | ^1.19.4 | Schedule/calendar view |
+    | `moment` | ^2.30.1 | Date formatting for the calendar |
+  </Step>
+
+  <Step title="Review the Axios configuration">
+    All API calls go through `frontend/src/api/axiosConfig.js`. It creates a pre-configured Axios instance pointed at the Django backend and attaches the JWT bearer token from `localStorage` to every outgoing request:
+
+    ```js
+    import axios from 'axios';
+
+    const api = axios.create({
+      baseURL: 'http://127.0.0.1:8000/api',
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    });
+
+    api.interceptors.request.use((config) => {
+      const token = localStorage.getItem('token');
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+      return config;
+    });
+
+    export default api;
+    ```
+
+    Import this `api` instance anywhere you need to make an authenticated request instead of calling `axios` directly.
+  </Step>
+
+  <Step title="Start the dev server">
+    From the `frontend/` directory, run:
+
+    ```bash
+    npm run dev
+    ```
+
+    Vite starts the dev server at `http://localhost:5173`. Hot module replacement is enabled by default, so changes to source files are reflected in the browser immediately without a full reload.
+  </Step>
+</Steps>
+
+<Note>
+  The frontend expects the Django REST API to be reachable at `http://127.0.0.1:8000/api`. Make sure the backend server is running before you log in or navigate to any page that fetches data. See [Configure and Run the Django Backend](/setup/backend) for backend setup instructions.
+</Note>

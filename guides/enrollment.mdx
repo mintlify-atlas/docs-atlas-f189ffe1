@@ -1,0 +1,175 @@
+---
+title: 'Register Student Enrollments in MatBritánico'
+description: 'Learn how the Receptionist registers students into sections, what validation rules the system enforces, and how seat concurrency is handled safely.'
+---
+
+Enrollment is the central transaction in MatBritánico's academic lifecycle. When a Receptionist registers a student into a section, the system runs four sequential checks — duplicate detection, prerequisite verification, seat availability, and a concurrency-safe capacity lock — before committing the record. Understanding this process helps you handle edge cases quickly and avoid data inconsistencies during busy registration periods.
+
+<Columns cols={3}>
+  <Card title="Enrollment workflow" icon="arrow-right-arrow-left" href="#enrollment-workflow">
+    Understand the four validation rules in order.
+  </Card>
+  <Card title="Step-by-step UI guide" icon="list-check" href="#register-an-enrollment">
+    Follow the process in the Enrollments page.
+  </Card>
+  <Card title="Error reference" icon="triangle-exclamation" href="#error-conditions">
+    Diagnose and resolve every error the system can raise.
+  </Card>
+</Columns>
+
+## Enrollment workflow
+
+Every call to `PKG_ENROLLMENT_TRANS.register_enrollment` runs four rules in strict order. If any rule fails, the procedure raises an application error, rolls back the transaction, and returns the error to the UI. No partial writes are ever committed.
+
+```mermaid
+flowchart TD
+    A[Receptionist submits enrollment] --> B{Duplicate check}
+    B -->|Already enrolled| E1["ORA-20201: already enrolled"]
+    B -->|Not enrolled| C{Prerequisite check}
+    C -->|Not met| E2["ORA-20202: prerequisite not passed"]
+    C -->|Met or none| D{Seat availability\nFOR UPDATE lock}
+    D -->|No seats| E3["ORA-20203: section is full"]
+    D -->|Seats available| F[Insert Enrollment row\nDecrement available_seats]
+    F --> G[COMMIT]
+```
+
+### Rule 1 — Duplicate check
+
+The procedure queries the `Enrollment` table for any existing row where both `student_id` and `section_id` match the submitted values. If a row is found, it raises error **ORA-20201** immediately, before touching any other data.
+
+```sql
+SELECT COUNT(*) INTO v_already_enrolled
+FROM Enrollment
+WHERE student_id = p_student AND section_id = p_section;
+
+IF v_already_enrolled > 0 THEN
+    RAISE_APPLICATION_ERROR(-20201, 'Student is already enrolled in this section.');
+END IF;
+```
+
+### Rule 2 — Prerequisite check
+
+The procedure calls `check_prerequisites(p_student, v_target_course_id)`. This function looks up the `prerequisite_id` column on the `Course` table:
+
+- If `prerequisite_id IS NULL`, the course has no prerequisite and the function returns `'Y'` immediately.
+- If a prerequisite exists, the function checks whether the student has an approved enrollment (`is_approved = 1`) in any section of that prerequisite course. A student who attempted the course but did not pass (`is_approved = 0`) does **not** satisfy the requirement.
+
+```sql
+-- Inside check_prerequisites
+SELECT prerequisite_id INTO v_prereq_id FROM Course WHERE course_id = p_course_id;
+
+IF v_prereq_id IS NULL THEN
+    RETURN 'Y';
+END IF;
+
+SELECT COUNT(*) INTO v_passed
+FROM Enrollment e
+JOIN Section s ON e.section_id = s.section_id
+WHERE e.student_id = p_student_id
+  AND s.course_id = v_prereq_id
+  AND e.is_approved = 1;
+```
+
+If the prerequisite is not satisfied, `register_enrollment` raises **ORA-20202** with the message returned by `check_prerequisites`.
+
+### Rule 3 — Capacity check with concurrency lock
+
+The procedure reads `available_seats` from the `Section` row using `SELECT ... FOR UPDATE`. This places a row-level lock that prevents any other concurrent session from reading or modifying that row until the current transaction commits or rolls back. This design ensures that two Receptionists working simultaneously cannot both enroll students into the last remaining seat.
+
+```sql
+SELECT available_seats INTO v_available_seats
+FROM Section WHERE section_id = p_section FOR UPDATE;
+
+IF v_available_seats <= 0 THEN
+    RAISE_APPLICATION_ERROR(-20203, 'Section is full. No seats available.');
+END IF;
+```
+
+### Rule 4 — Insert and decrement
+
+If all three checks pass, the procedure inserts the enrollment record and decrements `available_seats` by exactly 1 in the same transaction.
+
+```sql
+UPDATE Section SET available_seats = available_seats - 1 WHERE section_id = p_section;
+
+INSERT INTO Enrollment(student_id, section_id, user_id, enrollment_date, is_approved)
+VALUES (p_student, p_section, p_user, SYSTIMESTAMP, 0)
+RETURNING enrollment_id INTO p_new_id;
+
+COMMIT;
+```
+
+The `enrollment_date` is stamped with `SYSTIMESTAMP` (a timestamp with time zone) at the moment of insertion. The `is_approved` column defaults to `0` — grades are recorded separately at the end of the academic cycle.
+
+<Note>
+`available_seats` starts equal to `total_capacity` when an Administrator opens a section. Enrollment decrements it by 1 each time. The two values diverge as students enroll, giving you a real-time count of remaining seats in the Sections list.
+</Note>
+
+## Enrollment data model
+
+| Field | Type | Constraints | Notes |
+|---|---|---|---|
+| `enrollment_id` | `NUMBER` | Primary key, auto-generated | Internal identifier |
+| `student_id` | `NUMBER` | `NOT NULL`, FK → `Student` | The student being enrolled |
+| `section_id` | `NUMBER` | `NOT NULL`, FK → `Section` | The target section |
+| `user_id` | `NUMBER` | `NOT NULL`, FK → `System_User` | The Receptionist who processed the enrollment |
+| `enrollment_date` | `TIMESTAMP` | Defaults to `SYSTIMESTAMP` | Recorded at the moment of the `INSERT` |
+| `final_grade` | `NUMBER(4,2)` | Nullable | Null until the end-of-cycle grade is recorded |
+| `is_approved` | `NUMBER(1)` | Default `0` | Set to `1` by `record_final_grade` when the student passes |
+
+## Register an enrollment
+
+You must be logged in with a **Receptionist** or **Admin** role to access the `/enrollments` route.
+
+<Steps>
+  <Step title="Navigate to Enrollments">
+    Open the sidebar and click **Enrollments**. The URL changes to `/enrollments`. The page lists all existing enrollment records and provides a form to register new ones.
+  </Step>
+  <Step title="Select the student">
+    Choose the student from the **Student** dropdown. The list is populated from the `Student` table. If the student does not appear, they must first be registered through the **Student Management** page.
+  </Step>
+  <Step title="Select the section">
+    Choose the target **Section** from the section dropdown. Each entry displays the course name, term, teacher, schedule, and the number of available seats.
+
+    <Tip>
+    Sections with `available_seats = 0` are still shown in the list but enrollment will fail with the "Section is full" error. Verify seat count before submitting.
+    </Tip>
+  </Step>
+  <Step title="Submit the enrollment">
+    Click **Register Enrollment**. The system calls `PKG_ENROLLMENT_TRANS.register_enrollment` with the selected `student_id`, `section_id`, and your `user_id` (drawn from your login session). All four validation rules run server-side before any data is written.
+  </Step>
+  <Step title="Confirm success">
+    On success, the enrollment table refreshes and displays the new record with an `EN CURSO` status and no grade. The section's `available_seats` count decreases by 1.
+  </Step>
+</Steps>
+
+## Error conditions
+
+<AccordionGroup>
+  <Accordion title="ORA-20201 — Student is already enrolled in this section" icon="ban">
+    The student has an existing enrollment row for the selected section, regardless of whether they passed, failed, or are currently in progress. Each student can only appear once per section.
+
+    **Resolution:** Verify you have selected the correct student and the correct section. Check the student's academic history to confirm their current enrollments.
+  </Accordion>
+  <Accordion title="ORA-20202 — Student has not passed the prerequisite course" icon="lock">
+    The course linked to the selected section has a `prerequisite_id` configured, and the student does not have an approved enrollment (`is_approved = 1`) in any section of that prerequisite course.
+
+    A student who attempted the prerequisite course but received a grade below 70 will also trigger this error, because their `is_approved` remains `0`.
+
+    **Resolution:** Check the student's academic history for the prerequisite course. If they have not taken it, enroll them in the prerequisite first. If they previously failed it, they must retake and pass it before enrolling in the dependent course.
+  </Accordion>
+  <Accordion title="ORA-20202 — Course not found" icon="circle-question">
+    The `check_prerequisites` function raised a `NO_DATA_FOUND` exception when looking up the course by ID. This typically indicates a data integrity issue — a section references a course that no longer exists.
+
+    **Resolution:** Contact your database administrator to verify the integrity of the `Section` and `Course` tables.
+  </Accordion>
+  <Accordion title="ORA-20203 — Section is full. No seats available" icon="users-slash">
+    The `available_seats` column on the `Section` row was `0` or less at the moment the `FOR UPDATE` lock was acquired. The section has reached its total capacity.
+
+    **Resolution:** The student cannot be enrolled in this section. Check whether the Administrator can increase `total_capacity`, open an additional section for the same course, or wait for another student to withdraw.
+  </Accordion>
+</AccordionGroup>
+
+<Warning>
+When any error occurs, the entire transaction is rolled back. The `available_seats` counter and all `Enrollment` rows remain unchanged. You can safely retry the enrollment after resolving the underlying issue.
+</Warning>

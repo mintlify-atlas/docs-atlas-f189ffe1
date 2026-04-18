@@ -1,0 +1,137 @@
+---
+title: "Academic Levels API — MatBritánico Reference"
+description: "Create, list, update, and delete academic levels via /api/academic-levels/. Levels group courses and cannot be removed while courses are linked."
+---
+
+Academic levels (e.g., *Básico*, *Intermedio*, *Avanzado*) are the top-level taxonomy that courses are organized under. All write operations are delegated to the `PKG_ADMIN_BASE` Oracle package, which enforces uniqueness and referential-integrity rules before committing changes.
+
+## GET /api/academic-levels/
+
+Returns all academic levels ordered by `level_id`.
+
+### Response — 200
+
+Returns an array of objects:
+
+<ResponseField name="level_id" type="number">Numeric primary key of the academic level.</ResponseField>
+<ResponseField name="name" type="string">Display name of the level (e.g., `"Básico"`).</ResponseField>
+
+```bash
+curl -s http://localhost:8000/api/academic-levels/ \
+  -H "Authorization: Bearer <token>"
+```
+
+```json
+[
+  { "level_id": 1, "name": "Básico" },
+  { "level_id": 2, "name": "Intermedio" },
+  { "level_id": 3, "name": "Avanzado" }
+]
+```
+
+---
+
+## POST /api/academic-levels/
+
+Creates a new academic level by calling `PKG_ADMIN_BASE.create_academic_level(name, OUT level_id)`. The procedure enforces unique names at the database level.
+
+### Request body
+
+<ParamField body="name" type="string" required>
+  Display name for the new academic level. Must be unique across all existing levels.
+</ParamField>
+
+### Response — 201
+
+<ResponseField name="status" type="string">`"success"`</ResponseField>
+<ResponseField name="level_id" type="number">Primary key assigned to the newly created level.</ResponseField>
+
+### Error responses
+
+| Status | Body | Cause |
+|--------|------|-------|
+| 409 | `{"error": "This academic level name already exists.", "code": "DUP_VAL_ON_INDEX"}` | `ORA-00001` unique constraint violation |
+| 500 | `{"error": "Server Error: <detail>"}` | Unexpected exception |
+
+```bash
+curl -s -X POST http://localhost:8000/api/academic-levels/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Pre-Intermedio"}'
+```
+
+```json
+{ "status": "success", "level_id": 4 }
+```
+
+---
+
+## PUT /api/academic-levels/\<id\>/
+
+Renames an existing academic level by calling `PKG_ADMIN_BASE.update_academic_level(level_id, name)`.
+
+### Path parameter
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `id` | integer | `level_id` of the academic level to update |
+
+### Request body
+
+<ParamField body="name" type="string" required>
+  New display name for the level. Must be unique; cannot match an existing level's name.
+</ParamField>
+
+### Response — 200
+
+<ResponseField name="status" type="string">`"success"`</ResponseField>
+<ResponseField name="message" type="string">`"Academic level updated correctly"`</ResponseField>
+
+### Error responses
+
+| Status | Body | Cause |
+|--------|------|-------|
+| 404 | `{"error": "Academic Level not found"}` | No level with the given `id` (ORA error code 20103) |
+| 409 | `{"error": "This academic level name already exists."}` | New `name` conflicts with an existing level (`ORA-00001`) |
+| 500 | `{"error": "<detail>"}` | Unexpected exception |
+
+```bash
+curl -s -X PUT http://localhost:8000/api/academic-levels/4/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Pre-Intermedio A"}'
+```
+
+---
+
+## DELETE /api/academic-levels/\<id\>/
+
+Deletes an academic level by calling `PKG_ADMIN_BASE.delete_academic_level(level_id)`.
+
+### Path parameter
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `id` | integer | `level_id` of the academic level to delete |
+
+### Response — 200
+
+<ResponseField name="status" type="string">`"success"`</ResponseField>
+<ResponseField name="message" type="string">`"Academic level deleted correctly"`</ResponseField>
+
+### Error responses
+
+| Status | Body | Cause |
+|--------|------|-------|
+| 404 | `{"error": "Academic Level not found"}` | No level with the given `id` (ORA error code 20103) |
+| 400 | `{"error": "Cannot delete this level because it has active courses linked to it."}` | Oracle integrity constraint `ORA-02292` — child course rows exist |
+| 500 | `{"error": "<detail>"}` | Unexpected exception |
+
+<Warning>
+  An academic level cannot be deleted while it has courses linked to it. Reassign or delete all associated courses before attempting to remove the level.
+</Warning>
+
+```bash
+curl -s -X DELETE http://localhost:8000/api/academic-levels/4/ \
+  -H "Authorization: Bearer <token>"
+```

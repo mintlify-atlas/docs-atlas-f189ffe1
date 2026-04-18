@@ -1,80 +1,101 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Get started with MatBritánico"
+description: "Learn how to log in, register your first student, set up the academic catalog, open a section, and complete an enrollment in five steps."
 ---
 
-## Get started in three steps
+MatBritánico is ready to use once the database, backend, and frontend are running. This guide walks you through the core workflow end to end — from your first login to a completed enrollment. Complete the [database](/setup/database), [backend](/setup/backend), and [frontend](/setup/frontend) setup before starting.
 
-Get your documentation site running locally and make your first customization.
+<Steps>
+  <Step title="Log in">
+    Navigate to `http://localhost:5173`. Enter your username and password on the login screen.
 
-### Step 1: Set up your local environment
+    The system routes you automatically based on your role:
+    - **Admin** → `/students`
+    - **Receptionist** → `/enrollments`
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    <Note>
+      If you see "Invalid credentials or inactive user", confirm that the user exists in the `System_User` table and that `is_active = 1`.
+    </Note>
+  </Step>
 
-### Step 2: Deploy your changes
+  <Step title="Register a student (Admin)">
+    Go to **Students** in the sidebar. Click **New Student** to open the registration drawer.
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    Fill in the required fields:
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    | Field | Notes |
+    |-------|-------|
+    | Document Type | Select from the dropdown (loaded from `Document_Type` table) |
+    | Document Number | Must be unique across all students |
+    | First Name / Last Name | Required |
+    | Birth Date | Required; cannot be changed after creation |
+    | Gender | M / F / O; cannot be changed after creation |
+    | Email | Must be unique; required |
+    | Phone | Optional |
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    Click **Save**. The system calls `PKG_ADMIN_BASE.create_student` and assigns an auto-generated `student_code` (e.g. `100045`).
 
-### Step 3: Go live
+    <Warning>
+      If you see "Data already registered", a student with the same document number or email already exists. Correct the duplicate field and retry.
+    </Warning>
+  </Step>
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+  <Step title="Verify the academic catalog (Admin)">
+    Before opening a section, confirm that Academic Levels and Courses exist.
+
+    Go to **Academic Levels** in the sidebar. You should see levels such as Basic, Intermediate, and Advanced. Each level contains courses — for example, Basic English I and Basic English II.
+
+    If the catalog is empty, create at least one Academic Level and one Course. See [Academic Catalog](/guides/academic-catalog) for the full workflow.
+
+    <Tip>
+      Set up prerequisite chains on courses now (e.g., Basic English II requires Basic English I) so the enrollment system can enforce them automatically.
+    </Tip>
+  </Step>
+
+  <Step title="Open a section (Admin)">
+    Go to **Sections** in the sidebar. Click to open a new section and fill in the form:
+
+    | Field | Description |
+    |-------|-------------|
+    | Course | The course this section teaches |
+    | Academic Term | Must be an active term (`is_active = 1`) |
+    | Teacher | Assigned instructor |
+    | Schedule | Time slot and days (e.g., Mon-Wed-Fri Morning) |
+    | Classroom | Room code and capacity (e.g., A-101) |
+    | Total Capacity | Maximum number of students |
+
+    The system calls `PKG_ADMIN_BASE.open_section` and sets `available_seats = total_capacity` automatically.
+  </Step>
+
+  <Step title="Enroll a student (Admin or Receptionist)">
+    Go to **Enrollments**. Select the student and section, then submit.
+
+    The system validates in order:
+    1. Student is not already enrolled in this section
+    2. Student has passed any required prerequisite course
+    3. The section has at least one available seat (checked with a `FOR UPDATE` lock)
+
+    On success, `available_seats` is decremented by 1 and an enrollment record is created with `is_approved = 0` (in progress).
+
+    <Warning>
+      If the section is full you will see "Section is full. No seats available." Open a new section or increase capacity.
+    </Warning>
+  </Step>
+</Steps>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Record final grades" icon="star" href="/guides/grading">
+    At the end of the academic cycle, record grades to mark enrollments as passed or failed
+  </Card>
+  <Card title="View academic records" icon="chart-line" href="/guides/academic-records">
+    Review a student's complete enrollment history and transcript
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/auth">
+    Integrate with the REST API directly using JWT authentication
+  </Card>
+  <Card title="System architecture" icon="diagram-project" href="/architecture">
+    Understand the three-tier architecture behind MatBritánico
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

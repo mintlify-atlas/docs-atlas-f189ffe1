@@ -1,0 +1,188 @@
+---
+title: "Sections API — Open and List Course Sections"
+description: "Fetch catalog data for section forms, list open sections, and create new ones via /api/section-form-data/ and /api/sections/ in MatBritánico."
+---
+
+A section represents a scheduled run of a course for a specific academic term, taught by a single teacher in a fixed classroom at a fixed schedule. The Sections API provides two entry points: a catalog endpoint that returns all dropdown data in one call, and the sections endpoint that lists existing sections and creates new ones via the `PKG_ADMIN_BASE.open_section` procedure.
+
+## GET /api/section-form-data/
+
+Returns all reference catalogs needed to populate the section creation form in a single request, avoiding five separate round-trips. Only **active** academic terms (`is_active = 1`) are included.
+
+### Response — 200
+
+<ResponseField name="courses" type="array">
+  <Expandable title="course item fields">
+    <ResponseField name="course_id" type="number">Primary key of the course.</ResponseField>
+    <ResponseField name="name" type="string">Course display name.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="terms" type="array">
+  Active academic terms only (`is_active = 1`), ordered by `start_date DESC`.
+  <Expandable title="term item fields">
+    <ResponseField name="term_id" type="number">Primary key of the term.</ResponseField>
+    <ResponseField name="name" type="string">Term display name (e.g., `"2025-I"`).</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="teachers" type="array">
+  <Expandable title="teacher item fields">
+    <ResponseField name="teacher_id" type="number">Primary key of the teacher.</ResponseField>
+    <ResponseField name="first_name" type="string">Teacher's given name.</ResponseField>
+    <ResponseField name="last_name" type="string">Teacher's family name.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="schedules" type="array">
+  <Expandable title="schedule item fields">
+    <ResponseField name="schedule_id" type="number">Primary key of the schedule.</ResponseField>
+    <ResponseField name="description" type="string">Human-readable description of the time slot.</ResponseField>
+    <ResponseField name="start_time" type="string">Start time of the slot.</ResponseField>
+    <ResponseField name="end_time" type="string">End time of the slot.</ResponseField>
+    <ResponseField name="days_of_week" type="string">Days this schedule runs (e.g., `"Lunes, Miércoles"`).</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="classrooms" type="array">
+  <Expandable title="classroom item fields">
+    <ResponseField name="classroom_id" type="number">Primary key of the classroom.</ResponseField>
+    <ResponseField name="name" type="string">Classroom code used as the display name (mapped from `Classroom.code`).</ResponseField>
+    <ResponseField name="capacity" type="number">Maximum seating capacity of the room.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -s http://localhost:8000/api/section-form-data/ \
+  -H "Authorization: Bearer <token>"
+```
+
+```json
+{
+  "courses": [{ "course_id": 1, "name": "English Básico I" }],
+  "terms": [{ "term_id": 3, "name": "2025-I" }],
+  "teachers": [{ "teacher_id": 2, "first_name": "María", "last_name": "López" }],
+  "schedules": [{
+    "schedule_id": 1,
+    "description": "Mañana LMV",
+    "start_time": "08:00:00",
+    "end_time": "10:00:00",
+    "days_of_week": "Lunes, Miércoles, Viernes"
+  }],
+  "classrooms": [{ "classroom_id": 1, "name": "A101", "capacity": 25 }]
+}
+```
+
+<Note>
+  The `terms` array contains only active terms. If the list is empty, no term is currently active and new sections cannot be opened until an academic term is activated.
+</Note>
+
+---
+
+## GET /api/sections/
+
+Returns all sections ordered by `section_id DESC`, with course, term, teacher, schedule, and classroom details resolved via joins.
+
+### Response — 200
+
+Returns an array of objects:
+
+<ResponseField name="section_id" type="number">Primary key of the section.</ResponseField>
+<ResponseField name="term_id" type="number">Foreign key to `Academic_Term`.</ResponseField>
+<ResponseField name="classroom_id" type="number">Foreign key to `Classroom`.</ResponseField>
+<ResponseField name="schedule_id" type="number">Foreign key to `Schedule`.</ResponseField>
+<ResponseField name="course_name" type="string">Name of the course.</ResponseField>
+<ResponseField name="term_name" type="string">Name of the academic term.</ResponseField>
+<ResponseField name="teacher_name" type="string">Full name of the teacher (`first_name || ' ' || last_name`).</ResponseField>
+<ResponseField name="schedule_desc" type="string">Human-readable schedule description (`Schedule.description`).</ResponseField>
+<ResponseField name="classroom_name" type="string">Classroom code (`Classroom.code`).</ResponseField>
+<ResponseField name="total_capacity" type="number">Total seats configured for this section.</ResponseField>
+<ResponseField name="available_seats" type="number">Remaining seats not yet filled by enrollments.</ResponseField>
+
+```bash
+curl -s http://localhost:8000/api/sections/ \
+  -H "Authorization: Bearer <token>"
+```
+
+```json
+[
+  {
+    "section_id": 10,
+    "term_id": 3,
+    "classroom_id": 1,
+    "schedule_id": 1,
+    "course_name": "English Básico I",
+    "term_name": "2025-I",
+    "teacher_name": "María López",
+    "schedule_desc": "Mañana LMV",
+    "classroom_name": "A101",
+    "total_capacity": 25,
+    "available_seats": 18
+  }
+]
+```
+
+---
+
+## POST /api/sections/
+
+Opens a new section by calling `PKG_ADMIN_BASE.open_section(course_id, term_id, teacher_id, schedule_id, classroom_id, total_capacity, OUT section_id)`. The procedure initializes `available_seats` to equal `total_capacity`.
+
+### Request body
+
+<ParamField body="course_id" type="number" required>
+  `course_id` of the course to be offered. Must reference a valid course.
+</ParamField>
+
+<ParamField body="term_id" type="number" required>
+  `term_id` of the academic term. Should be an active term obtained from `GET /api/section-form-data/`.
+</ParamField>
+
+<ParamField body="teacher_id" type="number" required>
+  `teacher_id` of the assigned teacher.
+</ParamField>
+
+<ParamField body="schedule_id" type="number" required>
+  `schedule_id` of the time slot for this section.
+</ParamField>
+
+<ParamField body="classroom_id" type="number" required>
+  `classroom_id` of the room assigned to this section.
+</ParamField>
+
+<ParamField body="total_capacity" type="number" required>
+  Maximum number of students that can enroll. Must be a positive integer and should not exceed the physical capacity of the selected classroom.
+</ParamField>
+
+### Response — 201
+
+<ResponseField name="status" type="string">`"success"`</ResponseField>
+<ResponseField name="section_id" type="number">Primary key of the newly opened section.</ResponseField>
+
+### Error responses
+
+| Status | Body | Cause |
+|--------|------|-------|
+| 500 | `{"error": "Server Error: <detail>"}` | Oracle procedure raised an exception (e.g., scheduling conflict, invalid foreign key) |
+
+<Warning>
+  Setting `total_capacity` higher than the classroom's physical `capacity` is not blocked at the API layer. The Oracle procedure may or may not enforce this constraint depending on the business-rule implementation in `PKG_ADMIN_BASE.open_section`. Cross-reference against `classrooms[].capacity` from `GET /api/section-form-data/` before submitting.
+</Warning>
+
+```bash
+curl -s -X POST http://localhost:8000/api/sections/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "course_id": 1,
+    "term_id": 3,
+    "teacher_id": 2,
+    "schedule_id": 1,
+    "classroom_id": 1,
+    "total_capacity": 20
+  }'
+```
+
+```json
+{ "status": "success", "section_id": 11 }
+```

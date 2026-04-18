@@ -1,97 +1,72 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "MatBritánico: Academic Management for Language Institutes"
+description: "MatBritánico manages the full academic lifecycle for language institutes: student registration, course catalogs, class sections, enrollment, and grade recording."
 ---
 
-## Setting up
+MatBritánico is a full-stack academic management platform built for language institutes. It gives administrators and receptionists the tools to manage the complete academic lifecycle — from registering students and building course catalogs to opening class sections, processing enrollments, and recording final grades.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Get the system running and complete your first enrollment in minutes
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Architecture" icon="diagram-project" href="/architecture">
+    Understand how the frontend, API, and Oracle database fit together
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Student Management" icon="user-graduate" href="/guides/students">
+    Register, search, and manage student records with full CRUD support
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Reference" icon="code" href="/api/auth">
+    Explore every endpoint with request and response schemas
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What MatBritánico does
 
-Everything you need to create world-class documentation.
+MatBritánico covers the full academic workflow of a language institute:
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={2}>
+  <Card title="Student Registration" icon="id-card" href="/guides/students">
+    Register students with document validation, auto-generated institutional codes, and duplicate detection
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="Academic Catalog" icon="book" href="/guides/academic-catalog">
+    Build a structured catalog of academic levels, courses, and prerequisite chains
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="Section Management" icon="calendar" href="/guides/sections">
+    Open class sections by assigning teachers, schedules, classrooms, and capacity limits
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
+  <Card title="Enrollment Processing" icon="clipboard-check" href="/guides/enrollment">
+    Register student enrollments with real-time capacity control and prerequisite enforcement
   </Card>
-</Columns>
+  <Card title="Academic Records" icon="chart-line" href="/guides/academic-records">
+    View each student's full enrollment history, grades, and progression through levels
+  </Card>
+  <Card title="Grade Recording" icon="star" href="/guides/grading">
+    Record final grades at cycle end — the system automatically determines pass or fail
+  </Card>
+</CardGroup>
 
-## Need inspiration?
+## Getting started
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Steps>
+  <Step title="Set up the Oracle database">
+    Create the Oracle schema, tables, indexes, and PL/SQL packages using the provided SQL scripts. See [Database Setup](/setup/database).
+  </Step>
+  <Step title="Start the Django backend">
+    Configure the database connection and start the Django REST API server. See [Backend Setup](/setup/backend).
+  </Step>
+  <Step title="Launch the React frontend">
+    Install dependencies and start the Vite development server. See [Frontend Setup](/setup/frontend).
+  </Step>
+  <Step title="Log in and manage your institute">
+    Log in with your Admin or Receptionist account and begin managing students, courses, and enrollments.
+  </Step>
+</Steps>
+
+## Two user roles
+
+MatBritánico has two built-in roles, each with access to the appropriate parts of the system:
+
+| Role | Access |
+|------|--------|
+| **Admin** | Full access to student management, academic catalog, sections, and all administrative functions |
+| **Receptionist** | Access to enrollment processing and student academic records |

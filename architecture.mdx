@@ -1,0 +1,144 @@
+---
+title: "MatBritánico system architecture"
+description: "How the React frontend, Django REST API, and Oracle XE database fit together, including routing, authentication flow, and PL/SQL package responsibilities."
+---
+
+MatBritánico follows a three-tier architecture: a browser-based React application communicates with a Django REST Framework API over HTTP, and the API persists and retrieves data through an Oracle XE database using stored PL/SQL packages. Each tier has a clearly defined responsibility — the frontend handles routing and presentation, the API enforces authentication and dispatches calls, and the database owns all transactional business logic.
+
+## System layers
+
+<Columns cols={3}>
+  <Card title="Frontend" icon="monitor" href="/setup/frontend">
+    React 18 + Vite. MUI v9 for components, react-router-dom v7 for client-side routing, Axios for HTTP, and jwt-decode to read the role from the token stored in `localStorage`.
+  </Card>
+  <Card title="API" icon="server" href="/setup/backend">
+    Django 6 + Django REST Framework. `djangorestframework-simplejwt` issues and validates JWT tokens. All database calls go through raw SQL or `cursor.callproc()` — no Django ORM models.
+  </Card>
+  <Card title="Database" icon="database" href="/setup/database">
+    Oracle XE (service `XEPDB1`). Two PL/SQL packages handle all write operations. Indexes cover every foreign key and the most common query patterns.
+  </Card>
+</Columns>
+
+## Request flow
+
+```text
+Browser
+  └─ React App (localhost:5173)
+       └─ Axios (Authorization: Bearer <JWT>)
+            └─ Django REST API (localhost:8000/api/)
+                 └─ Oracle XE (localhost:1521/XEPDB1)
+                      └─ PL/SQL Packages
+                           ├─ PKG_ADMIN_BASE
+                           └─ PKG_ENROLLMENT_TRANS
+```
+
+CORS is configured in `settings.py` to allow requests from `http://localhost:5173` and `http://127.0.0.1:5173` only. Requests from any other origin are rejected at the Django middleware layer before they reach a view.
+
+## Authentication flow
+
+The login sequence involves all three tiers:
+
+1. You submit your username and password to `POST /api/login/`.
+2. Django queries the `System_User` table and verifies the password hash with `check_password`.
+3. If valid, `simplejwt` generates an access token with the `username` and `role` claims embedded.
+4. The frontend stores the token in `localStorage` under `token` and the role string under `role`.
+5. Every subsequent Axios request attaches the token as `Authorization: Bearer <token>`.
+6. Protected React routes read the role from `localStorage` to decide what content to render.
+
+<Note>
+  The access token is a short-lived JWT. The current configuration does not implement refresh token rotation — if the token expires, the user must log in again.
+</Note>
+
+## Frontend routing
+
+All routes are defined in `App.jsx`. The `ProtectedPage` wrapper renders each page inside `MainLayout`. Unauthenticated access is not blocked at the React router level — access control depends on the API rejecting requests with invalid or missing tokens.
+
+| Path | Component | Role |
+|---|---|---|
+| `/` | Redirect → `/login` | Any |
+| `/login` | Login | Any |
+| `/students` | Students | Admin |
+| `/academic-levels` | Courses / Academic Catalog | Admin |
+| `/sections` | Sections | Admin |
+| `/enrollments` | Enrollments | Receptionist |
+| `/records` | Academic Records | Admin, Receptionist |
+| `/admin` | Redirect → `/students` | — |
+| `/recepcion` | Redirect → `/enrollments` | — |
+
+<Info>
+  The `/admin` and `/recepcion` legacy paths are preserved as redirects. After a successful login, `Login.jsx` sends Admins to `/admin` and Receptionists to `/recepcion`, which then redirect to the canonical routes.
+</Info>
+
+## API endpoints
+
+All endpoints are mounted under `/api/` in `urls.py`.
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/login/` | Authenticate and receive JWT |
+| `GET` | `/api/document-types/` | List document type catalog |
+| `GET`, `POST` | `/api/students/` | List students or register a new one |
+| `PUT`, `DELETE` | `/api/students/<id>/` | Update or delete a student |
+| `GET`, `POST` | `/api/academic-levels/` | List or create academic levels |
+| `PUT`, `DELETE` | `/api/academic-levels/<id>/` | Update or delete an academic level |
+| `GET`, `POST` | `/api/courses/` | List or create courses |
+| `PUT` | `/api/courses/<id>/` | Update a course |
+| `GET` | `/api/section-form-data/` | Fetch all section form catalogs in one call |
+| `GET`, `POST` | `/api/sections/` | List sections or open a new one |
+
+## PL/SQL packages
+
+Business logic that modifies data is always executed inside a PL/SQL package procedure, never as ad-hoc SQL from the API layer. This keeps transactional guarantees and error handling at the database level.
+
+### PKG_ADMIN_BASE
+
+Handles all catalog and student CRUD operations (functional requirements RF01, RF03, RF04).
+
+| Procedure | Purpose |
+|---|---|
+| `create_student` | Insert student, draw next value from `student_code_seq` |
+| `update_student` | Update name, email, phone by `student_id` |
+| `create_academic_level` | Insert new level, return `level_id` |
+| `update_academic_level` | Rename a level; raises `ORA-20103` if not found |
+| `delete_academic_level` | Delete a level; blocked by FK if courses exist |
+| `create_course` | Insert course with optional `prerequisite_id` |
+| `update_course` | Update level, name, and prerequisite |
+| `open_section` | Insert section, set `available_seats = total_capacity` |
+
+### PKG_ENROLLMENT_TRANS
+
+Handles enrollment registration, grade recording, and academic history (RF05, RF06, RF07).
+
+| Procedure / Function | Purpose |
+|---|---|
+| `check_prerequisites` (function) | Returns `'Y'` if the student has passed the prerequisite, or an error string |
+| `register_enrollment` | Checks duplicates, prerequisites, and capacity (with `FOR UPDATE`); inserts enrollment and decrements `available_seats`; rolls back on any failure |
+| `record_final_grade` | Updates `final_grade` and sets `is_approved = 1` if grade ≥ 70 |
+| `get_academic_history` | Returns a `SYS_REFCURSOR` with the student's full transcript, including term, level, course, grade, and status (`EN CURSO`, `APROBADO`, `REPROBADO`) |
+
+## Database schema overview
+
+The schema uses two dedicated tablespaces: `DATA_TABLES_MATBRITANICO` for tables and `INDEXES_MATBRITANICO` for indexes. Every foreign key column has a corresponding index to avoid full-table scans on joins.
+
+```sql
+-- Core entity relationships
+Document_Type ←── Student
+Document_Type ←── Employee ←── System_User
+Document_Type ←── Teacher
+
+Academic_Level ←── Course ←── Course (self-ref: prerequisite_id)
+
+Course ──────────────────────────────────┐
+Academic_Term ───────────────────────────┤
+Teacher ──────────────────────────────── Section
+Schedule ────────────────────────────────┤
+Classroom ───────────────────────────────┘
+
+Student ──┐
+Section ──┤─── Enrollment
+System_User ─┘
+```
+
+<Tip>
+  The `Enrollment` table records which `System_User` processed each enrollment via the `user_id` foreign key, providing a built-in audit trail without extra logging infrastructure.
+</Tip>

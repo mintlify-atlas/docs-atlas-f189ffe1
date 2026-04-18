@@ -1,0 +1,105 @@
+{
+  "projectType": "saas",
+  "projectName": "MatBritánico",
+  "projectDescription": "A full-stack academic management system for language institutes, handling student enrollment, course catalogs, class sections, and grade tracking via a React frontend and Django REST API backed by Oracle.",
+  "theme": "luma",
+  "primaryColor": "#003366",
+  "lightColor": "#E8EFF7",
+  "darkColor": "#001F3F",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "architecture"
+            ]
+          },
+          {
+            "group": "Administration",
+            "pages": [
+              "guides/students",
+              "guides/academic-catalog",
+              "guides/sections"
+            ]
+          },
+          {
+            "group": "Enrollment & Records",
+            "pages": [
+              "guides/enrollment",
+              "guides/academic-records",
+              "guides/grading"
+            ]
+          },
+          {
+            "group": "Setup & Deployment",
+            "pages": [
+              "setup/database",
+              "setup/backend",
+              "setup/frontend"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Authentication",
+            "pages": [
+              "api/auth"
+            ]
+          },
+          {
+            "group": "Endpoints",
+            "pages": [
+              "api/students",
+              "api/academic-levels",
+              "api/courses",
+              "api/sections"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "JWT-based role authentication (Admin and Receptionist roles)",
+    "Student registration and management with duplicate detection",
+    "Academic catalog management: levels, courses, and prerequisites",
+    "Class section opening with teacher, schedule, and classroom assignment",
+    "Enrollment registration with capacity control and prerequisite validation",
+    "Final grade recording and pass/fail determination (threshold: 70)",
+    "Academic history per student via Oracle stored procedures",
+    "Oracle database with PL/SQL packages for transactional integrity"
+  ],
+  "publicApiSurface": [
+    "POST /api/login/",
+    "GET /api/document-types/",
+    "GET POST /api/students/",
+    "PUT DELETE /api/students/<id>/",
+    "GET POST /api/academic-levels/",
+    "PUT DELETE /api/academic-levels/<id>/",
+    "GET POST /api/courses/",
+    "PUT DELETE /api/courses/<id>/",
+    "GET /api/section-form-data/",
+    "GET POST /api/sections/",
+    "PKG_ADMIN_BASE.create_student",
+    "PKG_ADMIN_BASE.update_student",
+    "PKG_ADMIN_BASE.create_academic_level",
+    "PKG_ADMIN_BASE.update_academic_level",
+    "PKG_ADMIN_BASE.delete_academic_level",
+    "PKG_ADMIN_BASE.create_course",
+    "PKG_ADMIN_BASE.update_course",
+    "PKG_ADMIN_BASE.open_section",
+    "PKG_ENROLLMENT_TRANS.register_enrollment",
+    "PKG_ENROLLMENT_TRANS.record_final_grade",
+    "PKG_ENROLLMENT_TRANS.get_academic_history",
+    "PKG_ENROLLMENT_TRANS.check_prerequisites",
+    "PKG_SYSTEM_SECURITY.login_user"
+  ]
+}
